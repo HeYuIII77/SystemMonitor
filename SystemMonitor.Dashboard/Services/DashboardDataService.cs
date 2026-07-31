@@ -134,44 +134,50 @@ public class DashboardDataService
     }
 
     /// <summary>
-    /// 获取网络检测结果
+    /// 获取网络检测结果（分页，仅失败）
     /// </summary>
-    public async Task<List<NetworkCheckResultInfo>> GetNetworkCheckResultsAsync(string machineKey, int count = 20)
+    public async Task<(List<NetworkCheckResultInfo> Items, int Total)> GetNetworkCheckResultsAsync(string machineKey, int count = 20, int skip = 0, int? status = null)
     {
         try
         {
             var client = _httpClientFactory.CreateClient("ServerApi");
-            var response = await client.GetAsync($"/api/machines/{machineKey}/network-results?count={count}");
+            var url = $"/api/machines/{machineKey}/network-results?count={count}&skip={skip}";
+            if (status.HasValue) url += $"&status={status.Value}";
+            var response = await client.GetAsync(url);
             response.EnsureSuccessStatusCode();
 
             var json = await response.Content.ReadAsStringAsync();
-            return JsonSerializer.Deserialize<List<NetworkCheckResultInfo>>(json, JsonOptions) ?? new();
+            var result = JsonSerializer.Deserialize<PagedResult<NetworkCheckResultInfo>>(json, JsonOptions);
+            return (result?.Items ?? new(), result?.Total ?? 0);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "获取网络检测结果失败: {Key}", machineKey);
-            return new();
+            return (new(), 0);
         }
     }
 
     /// <summary>
-    /// 获取数据库检测结果
+    /// 获取数据库检测结果（分页，可按状态过滤）
     /// </summary>
-    public async Task<List<DatabaseCheckResultInfo>> GetDatabaseCheckResultsAsync(string machineKey, int count = 20)
+    public async Task<(List<DatabaseCheckResultInfo> Items, int Total)> GetDatabaseCheckResultsAsync(string machineKey, int count = 20, int skip = 0, int? status = null)
     {
         try
         {
             var client = _httpClientFactory.CreateClient("ServerApi");
-            var response = await client.GetAsync($"/api/machines/{machineKey}/database-results?count={count}");
+            var url = $"/api/machines/{machineKey}/database-results?count={count}&skip={skip}";
+            if (status.HasValue) url += $"&status={status.Value}";
+            var response = await client.GetAsync(url);
             response.EnsureSuccessStatusCode();
 
             var json = await response.Content.ReadAsStringAsync();
-            return JsonSerializer.Deserialize<List<DatabaseCheckResultInfo>>(json, JsonOptions) ?? new();
+            var result = JsonSerializer.Deserialize<PagedResult<DatabaseCheckResultInfo>>(json, JsonOptions);
+            return (result?.Items ?? new(), result?.Total ?? 0);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "获取数据库检测结果失败: {Key}", machineKey);
-            return new();
+            return (new(), 0);
         }
     }
 }
@@ -266,6 +272,14 @@ public class DatabaseTargetInfo
     public int Port { get; set; }
     public string? CheckMode { get; set; }
     public int Interval { get; set; }
+}
+
+// ========== 分页结果模型 ==========
+
+public class PagedResult<T>
+{
+    public List<T> Items { get; set; } = new();
+    public int Total { get; set; }
 }
 
 // ========== 检测结果模型 ==========

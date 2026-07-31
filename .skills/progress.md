@@ -101,3 +101,29 @@
 - out/Dashboard/ — Web 监控大屏（116MB，自包含）
 - out/Manager/ — 配置端 + Service（267MB，自包含）
 - out/使用说明.md — 完整部署文档
+
+---
+
+### 断连记录分页
+
+#### Modified
+- Server: MachinesController 网络/数据库检测结果 API 新增 skip 参数，返回 { items, total }
+- Server: DataReceiveService 查询方法改为只查 Status==0 的失败记录，支持 Skip/Take 分页
+- Dashboard: DashboardDataService 适配分页响应格式，新增 PagedResult<T> 模型
+- Dashboard: MachineDetail.razor 断连记录支持翻页（每页 15 条，首页/上一页/下一页/末页）
+- Dashboard: 自动刷新只更新状态卡片，不重复加载断连记录
+
+---
+
+### 分页修复 + 图标 + 弹窗优化
+
+#### Modified
+- Server: API 新增 status 可选过滤参数，状态卡片取全部记录，断连记录只取 Status==0
+- Dashboard: 断连记录每页 15 条，支持首页/上一页/下一页/末页
+- Manager: 关闭确认弹窗按钮从"是/否"改为"最小化/退出"（自定义 Form 替代 MessageBox）
+- 所有项目 csproj 添加 ApplicationIcon=logo.ico
+- Manager 托盘图标改为读取 logo.ico
+
+#### Added
+- README.md — 项目文档（架构、快速开始、技术栈、API、FAQ）
+- LICENSE — MIT 许可证

@@ -258,26 +258,40 @@ public class DataReceiveService
     }
 
     /// <summary>
-    /// 获取网络检测结果（最近 N 条）
+    /// 获取网络检测结果（分页，可按状态过滤）
     /// </summary>
-    public async Task<List<NetworkCheckResult>> GetNetworkCheckResultsAsync(string machineKey, int count = 20)
+    public async Task<(List<NetworkCheckResult> Items, int Total)> GetNetworkCheckResultsAsync(string machineKey, int count = 20, int skip = 0, int? status = null)
     {
-        return await _dbContext.NetworkCheckResults
+        var query = _dbContext.NetworkCheckResults
             .Where(r => r.MachineKey == machineKey)
-            .OrderByDescending(r => r.CreateTime)
-            .Take(count)
-            .ToListAsync();
+            .AsQueryable();
+
+        if (status.HasValue)
+            query = query.Where(r => r.Status == status.Value);
+
+        query = query.OrderByDescending(r => r.CreateTime);
+
+        var total = await query.CountAsync();
+        var items = await query.Skip(skip).Take(count).ToListAsync();
+        return (items, total);
     }
 
     /// <summary>
-    /// 获取数据库检测结果（最近 N 条）
+    /// 获取数据库检测结果（分页，可按状态过滤）
     /// </summary>
-    public async Task<List<DatabaseCheckResult>> GetDatabaseCheckResultsAsync(string machineKey, int count = 20)
+    public async Task<(List<DatabaseCheckResult> Items, int Total)> GetDatabaseCheckResultsAsync(string machineKey, int count = 20, int skip = 0, int? status = null)
     {
-        return await _dbContext.DatabaseCheckResults
+        var query = _dbContext.DatabaseCheckResults
             .Where(r => r.MachineKey == machineKey)
-            .OrderByDescending(r => r.CreateTime)
-            .Take(count)
-            .ToListAsync();
+            .AsQueryable();
+
+        if (status.HasValue)
+            query = query.Where(r => r.Status == status.Value);
+
+        query = query.OrderByDescending(r => r.CreateTime);
+
+        var total = await query.CountAsync();
+        var items = await query.Skip(skip).Take(count).ToListAsync();
+        return (items, total);
     }
 }

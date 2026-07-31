@@ -272,8 +272,9 @@ partial class Form1
             ContextMenuStrip = this.trayMenu,
             Visible = false
         };
-        // 用系统自带图标，避免依赖外部文件
-        this.trayIcon.Icon = SystemIcons.Application;
+        // 使用项目图标
+        var iconPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logo.ico");
+        this.trayIcon.Icon = File.Exists(iconPath) ? new Icon(iconPath) : SystemIcons.Application;
         this.trayIcon.DoubleClick += (s, e) => ShowFromTray();
 
         // ===== Form1 =====

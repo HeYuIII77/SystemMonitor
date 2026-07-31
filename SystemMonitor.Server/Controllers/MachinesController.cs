@@ -176,20 +176,24 @@ public class MachinesController : ControllerBase
     /// 获取网络检测结果
     /// </summary>
     [HttpGet("{machineKey}/network-results")]
-    public async Task<IActionResult> GetNetworkResults(string machineKey, [FromQuery] int count = 20)
+    public async Task<IActionResult> GetNetworkResults(string machineKey, [FromQuery] int count = 20, [FromQuery] int skip = 0, [FromQuery] int? status = null)
     {
         try
         {
-            var results = await _receiveService.GetNetworkCheckResultsAsync(machineKey, count);
-            return Ok(results.Select(r => new
+            var (results, total) = await _receiveService.GetNetworkCheckResultsAsync(machineKey, count, skip, status);
+            return Ok(new
             {
-                name = r.Name,
-                ip = r.Ip,
-                port = r.Port,
-                status = r.Status,
-                delay = r.Delay,
-                createTime = r.CreateTime
-            }));
+                items = results.Select(r => new
+                {
+                    name = r.Name,
+                    ip = r.Ip,
+                    port = r.Port,
+                    status = r.Status,
+                    delay = r.Delay,
+                    createTime = r.CreateTime
+                }),
+                total
+            });
         }
         catch (Exception ex)
         {
@@ -202,21 +206,25 @@ public class MachinesController : ControllerBase
     /// 获取数据库检测结果
     /// </summary>
     [HttpGet("{machineKey}/database-results")]
-    public async Task<IActionResult> GetDatabaseResults(string machineKey, [FromQuery] int count = 20)
+    public async Task<IActionResult> GetDatabaseResults(string machineKey, [FromQuery] int count = 20, [FromQuery] int skip = 0, [FromQuery] int? status = null)
     {
         try
         {
-            var results = await _receiveService.GetDatabaseCheckResultsAsync(machineKey, count);
-            return Ok(results.Select(r => new
+            var (results, total) = await _receiveService.GetDatabaseCheckResultsAsync(machineKey, count, skip, status);
+            return Ok(new
             {
-                databaseType = r.DatabaseType,
-                name = r.Name,
-                server = r.Server,
-                status = r.Status,
-                delay = r.Delay,
-                errorMessage = r.ErrorMessage,
-                createTime = r.CreateTime
-            }));
+                items = results.Select(r => new
+                {
+                    databaseType = r.DatabaseType,
+                    name = r.Name,
+                    server = r.Server,
+                    status = r.Status,
+                    delay = r.Delay,
+                    errorMessage = r.ErrorMessage,
+                    createTime = r.CreateTime
+                }),
+                total
+            });
         }
         catch (Exception ex)
         {

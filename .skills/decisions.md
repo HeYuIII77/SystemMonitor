@@ -149,3 +149,23 @@
 **Impact**: 所有项目发布为 win-x64 自包含，体积增大（每个 ~100-260MB）但无需安装环境
 
 **Status**: Active
+
+---
+
+**Decision**: API 支持可选 status 过滤参数
+
+**Reason**: 状态卡片需要全部数据（显示绿色连通），断连记录只需要失败数据（Status==0），同一个 API 需要支持两种查询
+
+**Impact**: Server API 新增 `status` 可选参数，不传返回全部，传 0 只返回失败；断连记录分页查询传 status=0
+
+**Status**: Active
+
+---
+
+**Decision**: 断连记录分页展示
+
+**Reason**: 断连记录会持续累积，需要翻页查看全部历史，不能只显示最近 20 条
+
+**Impact**: Server API 返回 `{ items, total }` 分页格式，Dashboard 新增翻页 UI（每页 15 条）
+
+**Status**: Active

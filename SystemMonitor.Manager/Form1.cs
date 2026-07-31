@@ -744,24 +744,59 @@ public partial class Form1 : Form
             catch { }
 
             var msg = serviceRunning
-                ? "监控服务正在后台运行，关闭窗口不会影响服务。\n\n点击「最小化」隐藏到托盘，服务继续运行。\n点击「退出」关闭配置端，服务仍然独立运行。"
-                : "点击「最小化」隐藏到托盘。\n点击「退出」关闭配置端。";
+                ? "监控服务正在后台运行，关闭窗口不会影响服务。"
+                : "确定要关闭配置端吗？";
 
-            var result = MessageBox.Show(msg, "关闭确认",
-                serviceRunning ? MessageBoxButtons.YesNo : MessageBoxButtons.YesNoCancel,
-                MessageBoxIcon.Question);
+            using var dlg = new Form
+            {
+                Text = "关闭确认",
+                Size = new Size(400, 180),
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                StartPosition = FormStartPosition.CenterParent,
+                MaximizeBox = false,
+                MinimizeBox = false,
+                ShowInTaskbar = false
+            };
+
+            var lbl = new Label
+            {
+                Text = msg,
+                Location = new Point(20, 20),
+                Size = new Size(350, 40),
+            };
+
+            var btnMinimize = new Button
+            {
+                Text = "最小化",
+                Location = new Point(80, 80),
+                Width = 100,
+                Height = 35,
+                DialogResult = DialogResult.Yes
+            };
+
+            var btnExit = new Button
+            {
+                Text = "退出",
+                Location = new Point(200, 80),
+                Width = 100,
+                Height = 35,
+                DialogResult = DialogResult.No
+            };
+
+            dlg.Controls.AddRange(new Control[] { lbl, btnMinimize, btnExit });
+            dlg.AcceptButton = btnMinimize;
+            dlg.CancelButton = btnExit;
+
+            var result = dlg.ShowDialog();
 
             if (result == DialogResult.Yes)
             {
-                // 最小化到托盘
                 HideToTray();
             }
             else if (result == DialogResult.No)
             {
-                // 真正退出，服务不受影响
                 ExitApp();
             }
-            // Cancel = 什么都不做
             return;
         }
         base.OnFormClosing(e);

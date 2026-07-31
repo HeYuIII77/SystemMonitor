@@ -3,23 +3,22 @@
 **Last updated**: 2026-07-31
 
 ## Currently Working On
-- 发布部署优化 + 配置端体验完善
+- 功能细节完善 + 体验优化
 
 ## Current Module
-- SystemMonitor.Manager (托盘、服务管理、检测记录)
-- SystemMonitor.Dashboard (卡片式状态展示)
+- SystemMonitor.Server (API 分页支持)
+- SystemMonitor.Dashboard (断连记录分页、状态卡片)
+- SystemMonitor.Manager (图标、关闭弹窗)
 
 ## Completed This Session
-- 修复 Manager 服务安装路径问题（GetServiceExePath 多路径搜索）
-- 修复 sc.exe 超时时读取 ExitCode 抛异常
-- Dashboard 网络/数据库检测改为卡片式当前状态 + 断连记录表格
-- 检测结果按目标名称分组，只取最新状态，不累加历史
-- Manager 新增"检测记录"页签（网络/数据库/异常记录，支持筛选）
-- Manager 关闭窗口时弹窗确认（最小化到托盘 or 退出）
-- Manager 服务控制页新增"服务独立运行"提示
-- 改进安装/启动服务的错误提示（UAC 拒绝等）
-- 所有项目自包含发布（内置 .NET 8 运行时，无需安装环境）
-- 编写使用说明.md（部署文档）
+- 断连记录分页功能（Server API 新增 skip/status 参数，Dashboard 翻页 UI）
+- 修复状态卡片只显示失败的问题（API 支持可选 status 过滤，状态卡片显示全部记录）
+- 所有项目 exe 图标改为 logo.ico
+- Manager 托盘图标改为 logo.ico
+- 关闭确认弹窗按钮从"是/否"改为"最小化/退出"
+- 编写 README.md 项目文档
+- 生成 MIT LICENSE 文件
+- 确认总端数据保留策略（正常 3 天，异常 15 天）
 
 ## Not Yet Complete
 - GPU 温度采集（nvidia-smi 不返回温度时需降级）

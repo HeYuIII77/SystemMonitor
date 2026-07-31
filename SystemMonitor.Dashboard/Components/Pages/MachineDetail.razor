@@ -290,10 +290,12 @@
         }
 
         <!-- 网络断连记录 -->
-        @if (_networkFailures.Any())
+        @if (_networkTotal > 0)
         {
             <div class="check-results-section">
-                <h3>网络断连记录</h3>
+                <div class="section-header">
+                    <h3>网络断连记录 <span class="record-count">(@_networkTotal 条)</span></h3>
+                </div>
                 <table class="check-table">
                     <thead>
                         <tr>
@@ -320,14 +322,26 @@
                         }
                     </tbody>
                 </table>
+                @if (_networkTotalPages > 1)
+                {
+                    <div class="pagination">
+                        <button class="page-btn" disabled="@(_networkPage == 1)" @onclick="() => ChangeNetworkPage(1)">首页</button>
+                        <button class="page-btn" disabled="@(_networkPage == 1)" @onclick="() => ChangeNetworkPage(_networkPage - 1)">上一页</button>
+                        <span class="page-info">第 @_networkPage / @_networkTotalPages 页</span>
+                        <button class="page-btn" disabled="@(_networkPage == _networkTotalPages)" @onclick="() => ChangeNetworkPage(_networkPage + 1)">下一页</button>
+                        <button class="page-btn" disabled="@(_networkPage == _networkTotalPages)" @onclick="() => ChangeNetworkPage(_networkTotalPages)">末页</button>
+                    </div>
+                }
             </div>
         }
 
         <!-- 数据库断连记录 -->
-        @if (_databaseFailures.Any())
+        @if (_databaseTotal > 0)
         {
             <div class="check-results-section">
-                <h3>数据库断连记录</h3>
+                <div class="section-header">
+                    <h3>数据库断连记录 <span class="record-count">(@_databaseTotal 条)</span></h3>
+                </div>
                 <table class="check-table">
                     <thead>
                         <tr>
@@ -358,6 +372,16 @@
                         }
                     </tbody>
                 </table>
+                @if (_databaseTotalPages > 1)
+                {
+                    <div class="pagination">
+                        <button class="page-btn" disabled="@(_databasePage == 1)" @onclick="() => ChangeDatabasePage(1)">首页</button>
+                        <button class="page-btn" disabled="@(_databasePage == 1)" @onclick="() => ChangeDatabasePage(_databasePage - 1)">上一页</button>
+                        <span class="page-info">第 @_databasePage / @_databaseTotalPages 页</span>
+                        <button class="page-btn" disabled="@(_databasePage == _databaseTotalPages)" @onclick="() => ChangeDatabasePage(_databasePage + 1)">下一页</button>
+                        <button class="page-btn" disabled="@(_databasePage == _databaseTotalPages)" @onclick="() => ChangeDatabasePage(_databaseTotalPages)">末页</button>
+                    </div>
+                }
             </div>
         }
 
@@ -907,6 +931,48 @@
         color: #c62828;
         font-size: 12px;
     }
+
+    .record-count {
+        font-size: 13px;
+        font-weight: 400;
+        color: #888;
+    }
+
+    .pagination {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        margin-top: 15px;
+        padding-top: 12px;
+        border-top: 1px solid #eee;
+    }
+
+    .page-btn {
+        padding: 5px 12px;
+        border: 1px solid #ddd;
+        background: white;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 12px;
+        color: #555;
+    }
+
+    .page-btn:hover:not(:disabled) {
+        background: #f5f5f5;
+        border-color: #bbb;
+    }
+
+    .page-btn:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+    }
+
+    .page-info {
+        font-size: 12px;
+        color: #888;
+        margin: 0 4px;
+    }
 </style>
 
 @code {
@@ -923,6 +989,15 @@
     private List<DatabaseCheckResultInfo> _databaseStatus = new();
     private List<NetworkCheckResultInfo> _networkFailures = new();
     private List<DatabaseCheckResultInfo> _databaseFailures = new();
+
+    // 分页状态
+    private const int PageSize = 15;
+    private int _networkPage = 1;
+    private int _networkTotal = 0;
+    private int _networkTotalPages = 0;
+    private int _databasePage = 1;
+    private int _databaseTotal = 0;
+    private int _databaseTotalPages = 0;
     private int _timeRange = 1;
     private Timer? _refreshTimer;
 
@@ -935,12 +1010,12 @@
     {
         if (firstRender)
         {
-            // 每秒自动刷新数据（静默更新，不显示 loading）
+            // 每秒自动刷新状态卡片（静默更新，不重新加载断连记录）
             _refreshTimer = new Timer(async _ =>
             {
                 await InvokeAsync(async () =>
                 {
-                    await LoadData(showLoading: false);
+                    await RefreshStatus();
                 });
             }, null, 1000, 1000);
         }
@@ -975,29 +1050,23 @@
             _config = await DataService.GetMachineConfigAsync(MachineKey);
 
             // 加载检测结果（按目标名称分组，只取每个目标的最新状态）
-            var networkResults = await DataService.GetNetworkCheckResultsAsync(MachineKey);
-            _networkStatus = networkResults
+            var networkAll = await DataService.GetNetworkCheckResultsAsync(MachineKey, count: 1000);
+            _networkStatus = networkAll.Items
                 .GroupBy(r => r.Name)
                 .Select(g => g.OrderByDescending(r => r.CreateTime).First())
-                .OrderByDescending(r => r.Status == 0)  // 不连通的排前面
-                .ToList();
-            _networkFailures = networkResults
-                .Where(r => r.Status == 0)
-                .OrderByDescending(r => r.CreateTime)
-                .Take(20)
+                .OrderByDescending(r => r.Status == 0)
                 .ToList();
 
-            var databaseResults = await DataService.GetDatabaseCheckResultsAsync(MachineKey);
-            _databaseStatus = databaseResults
+            var databaseAll = await DataService.GetDatabaseCheckResultsAsync(MachineKey, count: 1000);
+            _databaseStatus = databaseAll.Items
                 .GroupBy(r => r.Name)
                 .Select(g => g.OrderByDescending(r => r.CreateTime).First())
-                .OrderByDescending(r => r.Status == 0)  // 不连通的排前面
+                .OrderByDescending(r => r.Status == 0)
                 .ToList();
-            _databaseFailures = databaseResults
-                .Where(r => r.Status == 0)
-                .OrderByDescending(r => r.CreateTime)
-                .Take(20)
-                .ToList();
+
+            // 加载断连记录（分页）
+            await LoadNetworkFailures();
+            await LoadDatabaseFailures();
         }
         catch (Exception ex)
         {
@@ -1021,8 +1090,72 @@
         await LoadData(showLoading: true);
     }
 
+    /// <summary>
+    /// 静默刷新状态卡片（不重新加载断连记录）
+    /// </summary>
+    private async Task RefreshStatus()
+    {
+        try
+        {
+            _detail = await DataService.GetMachineDetailAsync(MachineKey);
+            _machineName = _detail?.Machine?.MachineName ?? MachineKey;
+            _trendData = await DataService.GetTrendDataAsync(MachineKey, _timeRange);
+            _exceptions = await DataService.GetExceptionsAsync(MachineKey);
+            _config = await DataService.GetMachineConfigAsync(MachineKey);
+
+            var networkAll = await DataService.GetNetworkCheckResultsAsync(MachineKey, count: 1000);
+            _networkStatus = networkAll.Items
+                .GroupBy(r => r.Name)
+                .Select(g => g.OrderByDescending(r => r.CreateTime).First())
+                .OrderByDescending(r => r.Status == 0)
+                .ToList();
+
+            var databaseAll = await DataService.GetDatabaseCheckResultsAsync(MachineKey, count: 1000);
+            _databaseStatus = databaseAll.Items
+                .GroupBy(r => r.Name)
+                .Select(g => g.OrderByDescending(r => r.CreateTime).First())
+                .OrderByDescending(r => r.Status == 0)
+                .ToList();
+
+            StateHasChanged();
+        }
+        catch { }
+    }
+
     private void GoBack()
     {
         Navigation.NavigateTo("/");
+    }
+
+    private async Task LoadNetworkFailures()
+    {
+        var skip = (_networkPage - 1) * PageSize;
+        var (items, total) = await DataService.GetNetworkCheckResultsAsync(MachineKey, PageSize, skip, status: 0);
+        _networkFailures = items;
+        _networkTotal = total;
+        _networkTotalPages = (int)Math.Ceiling((double)total / PageSize);
+    }
+
+    private async Task LoadDatabaseFailures()
+    {
+        var skip = (_databasePage - 1) * PageSize;
+        var (items, total) = await DataService.GetDatabaseCheckResultsAsync(MachineKey, PageSize, skip, status: 0);
+        _databaseFailures = items;
+        _databaseTotal = total;
+        _databaseTotalPages = (int)Math.Ceiling((double)total / PageSize);
+    }
+
+    private async Task ChangeNetworkPage(int page)
+    {
+        _networkPage = page;
+        await LoadNetworkFailures();
+        StateHasChanged();
+    }
+
+    private async Task ChangeDatabasePage(int page)
+    {
+        _databasePage = page;
+        await LoadDatabaseFailures();
+        StateHasChanged();
     }
 }
