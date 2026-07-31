@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="SystemMonitor.Core/SystemMonitor.Core.csproj" />
+  <Project Path="SystemMonitor.Dashboard/SystemMonitor.Dashboard.csproj" />
+  <Project Path="SystemMonitor.Manager/SystemMonitor.Manager.csproj" />
+  <Project Path="SystemMonitor.Server/SystemMonitor.Server.csproj" />
+  <Project Path="SystemMonitor.Service/SystemMonitor.Service.csproj" />
+  <Project Path="SystemMonitor.Storage/SystemMonitor.Storage.csproj" />
+</Solution>

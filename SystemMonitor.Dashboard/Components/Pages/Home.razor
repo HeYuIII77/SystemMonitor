@@ -1,0 +1,383 @@
+@page "/"
+@using SystemMonitor.Dashboard.Services
+@inject DashboardDataService DataService
+@rendermode InteractiveServer
+@implements IDisposable
+
+<PageTitle>系统监控平台</PageTitle>
+
+<div class="dashboard-container">
+    <header class="dashboard-header">
+        <h1>系统监控平台</h1>
+        <div class="header-actions">
+            <button class="btn-refresh" @onclick="RefreshData">刷新</button>
+            <span class="last-update">最后更新: @DateTime.Now.ToString("HH:mm:ss")</span>
+        </div>
+    </header>
+
+    @if (_loading)
+    {
+        <div class="loading">加载中...</div>
+    }
+    else
+    {
+        <!-- 统计卡片 -->
+        <div class="stats-cards">
+            <div class="stat-card">
+                <div class="stat-icon online">🖥️</div>
+                <div class="stat-info">
+                    <div class="stat-value">@_onlineCount / @_totalCount</div>
+                    <div class="stat-label">在线机器</div>
+                </div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-icon alert">⚠️</div>
+                <div class="stat-info">
+                    <div class="stat-value">@_alertCount</div>
+                    <div class="stat-label">异常告警</div>
+                </div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-icon cpu">💻</div>
+                <div class="stat-info">
+                    <div class="stat-value">@_avgCpu.ToString("F1")%</div>
+                    <div class="stat-label">平均 CPU</div>
+                </div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-icon memory">📊</div>
+                <div class="stat-info">
+                    <div class="stat-value">@_avgMemory.ToString("F1")%</div>
+                    <div class="stat-label">平均内存</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 机器列表 -->
+        <div class="machine-table-container">
+            <h2>机器状态列表</h2>
+            <table class="machine-table">
+                <thead>
+                    <tr>
+                        <th>机器名称</th>
+                        <th>状态</th>
+                        <th>CPU</th>
+                        <th>内存</th>
+                        <th>最后上报</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var machine in _machines)
+                    {
+                        var detail = GetDetail(machine.MachineKey);
+                        <tr class="@(machine.Status == 1 ? "" : "offline")">
+                            <td class="machine-name">@machine.MachineName</td>
+                            <td>
+                                <span class="status-badge @(machine.Status == 1 ? "online" : "offline")">
+                                    @(machine.Status == 1 ? "在线" : "离线")
+                                </span>
+                            </td>
+                            <td>@(detail?.LatestMetric?.CpuUsage?.ToString("F1") ?? "-")%</td>
+                            <td>@(detail?.LatestMetric?.MemoryUsage?.ToString("F1") ?? "-")%</td>
+                            <td>@machine.LastReportTime.ToString("HH:mm:ss")</td>
+                            <td>
+                                <a href="/machine/@machine.MachineKey" class="btn-detail">详情</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+<style>
+    .dashboard-container {
+        padding: 20px;
+        background-color: #f5f5f5;
+        min-height: 100vh;
+        font-family: 'Segoe UI', sans-serif;
+    }
+
+    .dashboard-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 20px;
+        padding: 15px 20px;
+        background: linear-gradient(135deg, #1e3a5f, #2d5a8e);
+        color: white;
+        border-radius: 8px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+
+    .dashboard-header h1 {
+        margin: 0;
+        font-size: 24px;
+        font-weight: 600;
+    }
+
+    .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 15px;
+    }
+
+    .btn-refresh {
+        padding: 8px 16px;
+        background: rgba(255,255,255,0.2);
+        color: white;
+        border: 1px solid rgba(255,255,255,0.3);
+        border-radius: 4px;
+        cursor: pointer;
+        transition: background 0.2s;
+    }
+
+    .btn-refresh:hover {
+        background: rgba(255,255,255,0.3);
+    }
+
+    .last-update {
+        font-size: 14px;
+        opacity: 0.8;
+    }
+
+    .loading {
+        text-align: center;
+        padding: 40px;
+        font-size: 18px;
+        color: #666;
+    }
+
+    .stats-cards {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 20px;
+        margin-bottom: 25px;
+    }
+
+    .stat-card {
+        background: white;
+        border-radius: 8px;
+        padding: 20px;
+        display: flex;
+        align-items: center;
+        gap: 15px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        transition: transform 0.2s;
+    }
+
+    .stat-card:hover {
+        transform: translateY(-2px);
+    }
+
+    .stat-icon {
+        width: 50px;
+        height: 50px;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 24px;
+    }
+
+    .stat-icon.online { background: #e8f5e9; }
+    .stat-icon.alert { background: #fff3e0; }
+    .stat-icon.cpu { background: #e3f2fd; }
+    .stat-icon.memory { background: #f3e5f5; }
+
+    .stat-value {
+        font-size: 24px;
+        font-weight: 600;
+        color: #333;
+    }
+
+    .stat-label {
+        font-size: 14px;
+        color: #666;
+    }
+
+    .machine-table-container {
+        background: white;
+        border-radius: 8px;
+        padding: 20px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    }
+
+    .machine-table-container h2 {
+        margin: 0 0 15px 0;
+        font-size: 18px;
+        color: #333;
+    }
+
+    .machine-table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .machine-table th {
+        background: #f8f9fa;
+        padding: 12px 15px;
+        text-align: left;
+        font-weight: 600;
+        color: #555;
+        border-bottom: 2px solid #dee2e6;
+    }
+
+    .machine-table td {
+        padding: 12px 15px;
+        border-bottom: 1px solid #eee;
+    }
+
+    .machine-table tr:hover {
+        background: #f8f9fa;
+    }
+
+    .machine-table tr.offline {
+        opacity: 0.6;
+    }
+
+    .machine-name {
+        font-weight: 500;
+    }
+
+    .status-badge {
+        padding: 4px 12px;
+        border-radius: 12px;
+        font-size: 12px;
+        font-weight: 500;
+    }
+
+    .status-badge.online {
+        background: #e8f5e9;
+        color: #2e7d32;
+    }
+
+    .status-badge.offline {
+        background: #ffebee;
+        color: #c62828;
+    }
+
+    .btn-detail {
+        padding: 6px 12px;
+        background: #1976d2;
+        color: white;
+        border-radius: 4px;
+        text-decoration: none;
+        font-size: 13px;
+        transition: background 0.2s;
+    }
+
+    .btn-detail:hover {
+        background: #1565c0;
+    }
+</style>
+
+@code {
+    private bool _loading = true;
+    private List<MachineInfo> _machines = new();
+    private Dictionary<string, MachineDetailDto?> _details = new();
+    private Timer? _refreshTimer;
+
+    private int _totalCount;
+    private int _onlineCount;
+    private int _alertCount;
+    private float _avgCpu;
+    private float _avgMemory;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData(showLoading: true);
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // 每秒自动刷新数据
+            _refreshTimer = new Timer(async _ =>
+            {
+                await InvokeAsync(async () =>
+                {
+                    await LoadData();
+                });
+            }, null, 1000, 1000);
+        }
+    }
+
+    public void Dispose()
+    {
+        _refreshTimer?.Dispose();
+    }
+
+    private async Task LoadData(bool showLoading = false)
+    {
+        if (showLoading)
+        {
+            _loading = true;
+            StateHasChanged();
+        }
+
+        try
+        {
+            _machines = await DataService.GetMachinesAsync();
+            _totalCount = _machines.Count;
+            _onlineCount = _machines.Count(m => m.Status == 1);
+
+            // 获取每台机器的详情
+            _details.Clear();
+            var cpuSum = 0f;
+            var memorySum = 0f;
+            var cpuCount = 0;
+            var memoryCount = 0;
+
+            foreach (var machine in _machines.Where(m => m.Status == 1))
+            {
+                var detail = await DataService.GetMachineDetailAsync(machine.MachineKey);
+                _details[machine.MachineKey] = detail;
+
+                if (detail?.LatestMetric?.CpuUsage.HasValue == true)
+                {
+                    cpuSum += detail.LatestMetric.CpuUsage.Value;
+                    cpuCount++;
+                }
+
+                if (detail?.LatestMetric?.MemoryUsage.HasValue == true)
+                {
+                    memorySum += detail.LatestMetric.MemoryUsage.Value;
+                    memoryCount++;
+                }
+            }
+
+            _avgCpu = cpuCount > 0 ? cpuSum / cpuCount : 0;
+            _avgMemory = memoryCount > 0 ? memorySum / memoryCount : 0;
+
+            // 计算告警数（CPU > 90% 或 内存 > 85%）
+            _alertCount = _details.Values.Count(d =>
+                d?.LatestMetric?.CpuUsage > 90 || d?.LatestMetric?.MemoryUsage > 85);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"加载数据失败: {ex.Message}");
+        }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+
+    private MachineDetailDto? GetDetail(string machineKey)
+    {
+        return _details.TryGetValue(machineKey, out var detail) ? detail : null;
+    }
+
+    private async Task RefreshData()
+    {
+        await LoadData(showLoading: true);
+    }
+}

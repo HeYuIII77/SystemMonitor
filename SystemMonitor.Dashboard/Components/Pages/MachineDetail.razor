@@ -1,0 +1,1028 @@
+@page "/machine/{MachineKey}"
+@using SystemMonitor.Dashboard.Services
+@inject DashboardDataService DataService
+@inject NavigationManager Navigation
+@rendermode InteractiveServer
+@implements IDisposable
+
+<PageTitle>@_machineName - 系统监控</PageTitle>
+
+<div class="detail-container">
+    <header class="detail-header">
+        <div class="header-left">
+            <button class="btn-back" @onclick="GoBack">← 返回</button>
+            <h1>@_machineName</h1>
+            @if (_detail?.Machine != null)
+            {
+                <span class="status-badge @(_detail.Machine.Status == 1 ? "online" : "offline")">
+                    @(_detail.Machine.Status == 1 ? "在线" : "离线")
+                </span>
+            }
+        </div>
+        <div class="header-right">
+            <select @bind="_timeRange" @bind:after="OnTimeRangeChanged" class="time-select">
+                <option value="1">最近 1 小时</option>
+                <option value="6">最近 6 小时</option>
+                <option value="24">最近 24 小时</option>
+            </select>
+            <button class="btn-refresh" @onclick="RefreshData">刷新</button>
+        </div>
+    </header>
+
+    @if (_loading)
+    {
+        <div class="loading">加载中...</div>
+    }
+    else if (_detail == null)
+    {
+        <div class="error">未找到机器信息</div>
+    }
+    else
+    {
+        <!-- 实时状态卡片 -->
+        <div class="metric-cards">
+            <div class="metric-card cpu">
+                <div class="metric-icon">💻</div>
+                <div class="metric-info">
+                    <div class="metric-label">CPU 使用率</div>
+                    <div class="metric-value">@(_detail.LatestMetric?.CpuUsage?.ToString("F1") ?? "-")%</div>
+                    @if (_detail.LatestMetric?.CpuTemperature.HasValue == true)
+                    {
+                        <div class="metric-sub">温度: @_detail.LatestMetric.CpuTemperature.Value.ToString("F0")℃</div>
+                    }
+                </div>
+            </div>
+
+            <div class="metric-card memory">
+                <div class="metric-icon">📊</div>
+                <div class="metric-info">
+                    <div class="metric-label">内存使用率</div>
+                    <div class="metric-value">@(_detail.LatestMetric?.MemoryUsage?.ToString("F1") ?? "-")%</div>
+                    @if (_detail.LatestMetric?.MemoryUsedGB.HasValue == true)
+                    {
+                        <div class="metric-sub">@_detail.LatestMetric.MemoryUsedGB.Value.ToString("F1") / @_detail.LatestMetric.MemoryTotalGB?.ToString("F1") GB</div>
+                    }
+                </div>
+            </div>
+
+            <div class="metric-card gpu">
+                <div class="metric-icon">🎮</div>
+                <div class="metric-info">
+                    <div class="metric-label">GPU 使用率</div>
+                    <div class="metric-value">@(_detail.LatestMetric?.GpuUsage?.ToString("F1") ?? "-")%</div>
+                    @if (_detail.LatestMetric?.GpuTemperature.HasValue == true)
+                    {
+                        <div class="metric-sub">温度: @_detail.LatestMetric.GpuTemperature.Value.ToString("F0")℃</div>
+                    }
+                </div>
+            </div>
+
+            <div class="metric-card disk">
+                <div class="metric-icon">💾</div>
+                <div class="metric-info">
+                    <div class="metric-label">硬盘使用率</div>
+                    <div class="metric-value">@(_detail.LatestMetric?.DiskUsage?.ToString("F1") ?? "-")%</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 监控配置 -->
+        @if (_config != null)
+        {
+            <div class="config-section">
+                <h3>监控配置</h3>
+                <div class="config-grid">
+                    <!-- 采集开关 -->
+                    <div class="config-card">
+                        <h4>采集项目</h4>
+                        <div class="config-items">
+                            <span class="config-tag @(_config.CpuEnabled ? "on" : "off")">CPU @(_config.CpuEnabled ? "✓" : "✗")</span>
+                            <span class="config-tag @(_config.MemoryEnabled ? "on" : "off")">内存 @(_config.MemoryEnabled ? "✓" : "✗")</span>
+                            <span class="config-tag @(_config.GpuEnabled ? "on" : "off")">GPU @(_config.GpuEnabled ? "✓" : "✗")</span>
+                            <span class="config-tag @(_config.DiskEnabled ? "on" : "off")">硬盘 @(_config.DiskEnabled ? "✓" : "✗")</span>
+                        </div>
+                        <div class="config-detail">采集间隔: @_config.CollectInterval 秒</div>
+                    </div>
+
+                    <!-- 网络检测 -->
+                    <div class="config-card">
+                        <h4>网络检测 @(_config.NetworkCheckEnabled ? "" : "(未启用)")</h4>
+                        @if (_config.NetworkCheckEnabled && _config.NetworkTargets?.Count > 0)
+                        {
+                            <table class="config-table">
+                                <thead>
+                                    <tr><th>名称</th><th>地址</th><th>间隔</th></tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var t in _config.NetworkTargets)
+                                    {
+                                        <tr>
+                                            <td>@t.Name</td>
+                                            <td>@t.Ip:@t.Port</td>
+                                            <td>@t.Interval 秒</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                        else if (_config.NetworkCheckEnabled)
+                        {
+                            <div class="config-empty">暂无检测目标</div>
+                        }
+                    </div>
+
+                    <!-- 数据库检测 -->
+                    <div class="config-card">
+                        <h4>数据库检测 @(_config.DatabaseCheckEnabled ? "" : "(未启用)")</h4>
+                        @if (_config.DatabaseCheckEnabled && _config.DatabaseTargets?.Count > 0)
+                        {
+                            <table class="config-table">
+                                <thead>
+                                    <tr><th>名称</th><th>类型</th><th>服务器</th><th>间隔</th></tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var t in _config.DatabaseTargets)
+                                    {
+                                        <tr>
+                                            <td>@t.Name</td>
+                                            <td>@t.DatabaseType</td>
+                                            <td>@t.Server:@t.Port</td>
+                                            <td>@t.Interval 秒</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                        else if (_config.DatabaseCheckEnabled)
+                        {
+                            <div class="config-empty">暂无检测目标</div>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        <!-- 趋势图 -->
+        <div class="charts-section">
+            <div class="chart-container">
+                <h3>CPU 使用率趋势</h3>
+                <div class="chart-area">
+                    @if (_trendData.Any())
+                    {
+                        <div class="chart-placeholder">
+                            <div class="chart-bars">
+                                @foreach (var data in _trendData.TakeLast(60))
+                                {
+                                    var height = data.CpuUsage ?? 0;
+                                    <div class="chart-bar cpu-bar" style="height: @(height)%" title="@data.CreateTime.ToString("HH:mm") - @height.ToString("F1")%"></div>
+                                }
+                            </div>
+                            <div class="chart-axis">
+                                <span>100%</span>
+                                <span>75%</span>
+                                <span>50%</span>
+                                <span>25%</span>
+                                <span>0%</span>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="no-data">暂无数据</div>
+                    }
+                </div>
+            </div>
+
+            <div class="chart-container">
+                <h3>内存使用率趋势</h3>
+                <div class="chart-area">
+                    @if (_trendData.Any())
+                    {
+                        <div class="chart-placeholder">
+                            <div class="chart-bars">
+                                @foreach (var data in _trendData.TakeLast(60))
+                                {
+                                    var height = data.MemoryUsage ?? 0;
+                                    <div class="chart-bar memory-bar" style="height: @(height)%" title="@data.CreateTime.ToString("HH:mm") - @height.ToString("F1")%"></div>
+                                }
+                            </div>
+                            <div class="chart-axis">
+                                <span>100%</span>
+                                <span>75%</span>
+                                <span>50%</span>
+                                <span>25%</span>
+                                <span>0%</span>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="no-data">暂无数据</div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- 网络连接状态 -->
+        @if (_networkStatus.Any())
+        {
+            <div class="check-results-section">
+                <h3>网络连接状态</h3>
+                <div class="status-card-grid">
+                    @foreach (var r in _networkStatus)
+                    {
+                        <div class="status-card @(r.Status == 1 ? "ok" : "fail")">
+                            <div class="status-card-header">
+                                <span class="status-dot @(r.Status == 1 ? "ok" : "fail")"></span>
+                                <span class="status-card-name">@r.Name</span>
+                            </div>
+                            <div class="status-card-addr">@r.Ip:@r.Port</div>
+                            <div class="status-card-info">
+                                @if (r.Status == 1)
+                                {
+                                    <span class="status-text ok">连通</span>
+                                    <span class="status-delay">@($"{r.Delay}ms")</span>
+                                }
+                                else
+                                {
+                                    <span class="status-text fail">不连通</span>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+
+        <!-- 数据库连接状态 -->
+        @if (_databaseStatus.Any())
+        {
+            <div class="check-results-section">
+                <h3>数据库连接状态</h3>
+                <div class="status-card-grid">
+                    @foreach (var r in _databaseStatus)
+                    {
+                        <div class="status-card @(r.Status == 1 ? "ok" : "fail")">
+                            <div class="status-card-header">
+                                <span class="status-dot @(r.Status == 1 ? "ok" : "fail")"></span>
+                                <span class="status-card-name">@r.Name</span>
+                            </div>
+                            <div class="status-card-addr">@r.DatabaseType · @r.Server</div>
+                            <div class="status-card-info">
+                                @if (r.Status == 1)
+                                {
+                                    <span class="status-text ok">连通</span>
+                                    <span class="status-delay">@($"{r.Delay}ms")</span>
+                                }
+                                else
+                                {
+                                    <span class="status-text fail">不连通</span>
+                                    @if (!string.IsNullOrEmpty(r.ErrorMessage))
+                                    {
+                                        <span class="status-error" title="@r.ErrorMessage">@r.ErrorMessage</span>
+                                    }
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+
+        <!-- 网络断连记录 -->
+        @if (_networkFailures.Any())
+        {
+            <div class="check-results-section">
+                <h3>网络断连记录</h3>
+                <table class="check-table">
+                    <thead>
+                        <tr>
+                            <th>名称</th>
+                            <th>地址</th>
+                            <th>状态</th>
+                            <th>时间</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in _networkFailures)
+                        {
+                            <tr class="fail-row">
+                                <td>@r.Name</td>
+                                <td>@r.Ip:@r.Port</td>
+                                <td>
+                                    <span class="status-dot-wrap">
+                                        <span class="status-dot fail"></span>
+                                        <span>不连通</span>
+                                    </span>
+                                </td>
+                                <td>@r.CreateTime.ToString("MM-dd HH:mm:ss")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        <!-- 数据库断连记录 -->
+        @if (_databaseFailures.Any())
+        {
+            <div class="check-results-section">
+                <h3>数据库断连记录</h3>
+                <table class="check-table">
+                    <thead>
+                        <tr>
+                            <th>名称</th>
+                            <th>类型</th>
+                            <th>服务器</th>
+                            <th>状态</th>
+                            <th>错误信息</th>
+                            <th>时间</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in _databaseFailures)
+                        {
+                            <tr class="fail-row">
+                                <td>@r.Name</td>
+                                <td>@r.DatabaseType</td>
+                                <td>@r.Server</td>
+                                <td>
+                                    <span class="status-dot-wrap">
+                                        <span class="status-dot fail"></span>
+                                        <span>不连通</span>
+                                    </span>
+                                </td>
+                                <td class="error-msg" title="@r.ErrorMessage">@(r.ErrorMessage ?? "-")</td>
+                                <td>@r.CreateTime.ToString("MM-dd HH:mm:ss")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        <!-- 异常记录 -->
+        <div class="exceptions-section">
+            <div class="section-header">
+                <h3>异常记录</h3>
+                <a href="/machine/@MachineKey/snapshots" class="btn-snapshots">查看全部快照</a>
+            </div>
+            @if (_exceptions.Any())
+            {
+                <table class="exception-table">
+                    <thead>
+                        <tr>
+                            <th>时间</th>
+                            <th>类型</th>
+                            <th>级别</th>
+                            <th>描述</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var ex in _exceptions)
+                        {
+                            <tr class="@ex.Level.ToLower()">
+                                <td>@ex.Time.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                <td>@ex.Type</td>
+                                <td>
+                                    <span class="level-badge @ex.Level.ToLower()">@ex.Level</span>
+                                </td>
+                                <td>@ex.Description</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <div class="no-data">暂无异常记录</div>
+            }
+        </div>
+    }
+</div>
+
+<style>
+    .detail-container {
+        padding: 20px;
+        background-color: #f5f5f5;
+        min-height: 100vh;
+        font-family: 'Segoe UI', sans-serif;
+    }
+
+    .detail-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 20px;
+        padding: 15px 20px;
+        background: linear-gradient(135deg, #1e3a5f, #2d5a8e);
+        color: white;
+        border-radius: 8px;
+    }
+
+    .header-left {
+        display: flex;
+        align-items: center;
+        gap: 15px;
+    }
+
+    .header-right {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .btn-back {
+        padding: 8px 16px;
+        background: rgba(255,255,255,0.2);
+        color: white;
+        border: 1px solid rgba(255,255,255,0.3);
+        border-radius: 4px;
+        cursor: pointer;
+    }
+
+    .btn-back:hover {
+        background: rgba(255,255,255,0.3);
+    }
+
+    .detail-header h1 {
+        margin: 0;
+        font-size: 24px;
+    }
+
+    .status-badge {
+        padding: 4px 12px;
+        border-radius: 12px;
+        font-size: 12px;
+        font-weight: 500;
+    }
+
+    .status-badge.online {
+        background: rgba(46, 125, 50, 0.3);
+    }
+
+    .status-badge.offline {
+        background: rgba(198, 40, 40, 0.3);
+    }
+
+    .time-select {
+        padding: 8px 12px;
+        background: rgba(255,255,255,0.2);
+        color: white;
+        border: 1px solid rgba(255,255,255,0.3);
+        border-radius: 4px;
+    }
+
+    .time-select option {
+        background: #1e3a5f;
+        color: white;
+    }
+
+    .btn-refresh {
+        padding: 8px 16px;
+        background: rgba(255,255,255,0.2);
+        color: white;
+        border: 1px solid rgba(255,255,255,0.3);
+        border-radius: 4px;
+        cursor: pointer;
+    }
+
+    .loading, .error, .no-data {
+        text-align: center;
+        padding: 40px;
+        font-size: 16px;
+        color: #666;
+    }
+
+    .metric-cards {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 20px;
+        margin-bottom: 25px;
+    }
+
+    .metric-card {
+        background: white;
+        border-radius: 8px;
+        padding: 20px;
+        display: flex;
+        align-items: center;
+        gap: 15px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        border-left: 4px solid;
+    }
+
+    .metric-card.cpu { border-left-color: #2196f3; }
+    .metric-card.memory { border-left-color: #9c27b0; }
+    .metric-card.gpu { border-left-color: #ff9800; }
+    .metric-card.disk { border-left-color: #4caf50; }
+
+    .metric-icon {
+        font-size: 32px;
+    }
+
+    .metric-value {
+        font-size: 28px;
+        font-weight: 600;
+        color: #333;
+    }
+
+    .metric-label {
+        font-size: 14px;
+        color: #666;
+    }
+
+    .metric-sub {
+        font-size: 12px;
+        color: #999;
+        margin-top: 4px;
+    }
+
+    .charts-section {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 20px;
+        margin-bottom: 25px;
+    }
+
+    .chart-container {
+        background: white;
+        border-radius: 8px;
+        padding: 20px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    }
+
+    .chart-container h3 {
+        margin: 0 0 15px 0;
+        font-size: 16px;
+        color: #333;
+    }
+
+    .chart-area {
+        height: 200px;
+        position: relative;
+    }
+
+    .chart-placeholder {
+        height: 100%;
+        display: flex;
+        gap: 10px;
+    }
+
+    .chart-bars {
+        flex: 1;
+        display: flex;
+        align-items: flex-end;
+        gap: 2px;
+        border-bottom: 1px solid #eee;
+        border-left: 1px solid #eee;
+        padding: 5px;
+    }
+
+    .chart-bar {
+        flex: 1;
+        min-width: 3px;
+        border-radius: 2px 2px 0 0;
+        transition: height 0.3s;
+    }
+
+    .chart-bar.cpu-bar {
+        background: linear-gradient(to top, #2196f3, #64b5f6);
+    }
+
+    .chart-bar.memory-bar {
+        background: linear-gradient(to top, #9c27b0, #ce93d8);
+    }
+
+    .chart-axis {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 5px 0;
+        font-size: 11px;
+        color: #999;
+        width: 40px;
+    }
+
+    .exceptions-section {
+        background: white;
+        border-radius: 8px;
+        padding: 20px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    }
+
+    .exceptions-section h3 {
+        margin: 0 0 15px 0;
+        font-size: 16px;
+        color: #333;
+    }
+
+    .exception-table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .exception-table th {
+        background: #f8f9fa;
+        padding: 10px 15px;
+        text-align: left;
+        font-weight: 600;
+        color: #555;
+        border-bottom: 2px solid #dee2e6;
+    }
+
+    .exception-table td {
+        padding: 10px 15px;
+        border-bottom: 1px solid #eee;
+    }
+
+    .exception-table tr.error {
+        background: #fff5f5;
+    }
+
+    .exception-table tr.warning {
+        background: #fffde7;
+    }
+
+    .level-badge {
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 500;
+    }
+
+    .level-badge.error {
+        background: #ffcdd2;
+        color: #c62828;
+    }
+
+    .level-badge.warning {
+        background: #fff9c4;
+        color: #f57f17;
+    }
+
+    /* 监控配置区域 */
+    .config-section {
+        background: white;
+        border-radius: 8px;
+        padding: 20px;
+        margin-bottom: 25px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    }
+
+    .config-section h3 {
+        margin: 0 0 15px 0;
+        font-size: 16px;
+        color: #333;
+    }
+
+    .config-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 15px;
+    }
+
+    .config-card {
+        border: 1px solid #eee;
+        border-radius: 6px;
+        padding: 15px;
+    }
+
+    .config-card h4 {
+        margin: 0 0 10px 0;
+        font-size: 14px;
+        color: #555;
+    }
+
+    .config-items {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 8px;
+    }
+
+    .config-tag {
+        padding: 3px 10px;
+        border-radius: 12px;
+        font-size: 12px;
+        font-weight: 500;
+    }
+
+    .config-tag.on {
+        background: #e8f5e9;
+        color: #2e7d32;
+    }
+
+    .config-tag.off {
+        background: #f5f5f5;
+        color: #999;
+    }
+
+    .config-detail {
+        font-size: 12px;
+        color: #888;
+        margin-top: 5px;
+    }
+
+    .config-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+    }
+
+    .config-table th {
+        background: #f8f9fa;
+        padding: 6px 10px;
+        text-align: left;
+        font-weight: 600;
+        color: #555;
+        border-bottom: 1px solid #eee;
+    }
+
+    .config-table td {
+        padding: 6px 10px;
+        border-bottom: 1px solid #f0f0f0;
+    }
+
+    .config-empty {
+        font-size: 13px;
+        color: #999;
+        padding: 10px 0;
+    }
+
+    /* 检测结果区域 */
+    .check-results-section {
+        background: white;
+        border-radius: 8px;
+        padding: 20px;
+        margin-bottom: 25px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    }
+
+    .check-results-section h3 {
+        margin: 0 0 15px 0;
+        font-size: 16px;
+        color: #333;
+    }
+
+    .status-dot-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+    }
+
+    .status-dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        flex-shrink: 0;
+    }
+
+    .status-dot.ok {
+        background: #4caf50;
+        box-shadow: 0 0 4px rgba(76, 175, 80, 0.5);
+    }
+
+    .status-dot.fail {
+        background: #f44336;
+        box-shadow: 0 0 4px rgba(244, 67, 54, 0.5);
+    }
+
+    /* 连接状态卡片 */
+    .status-card-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        gap: 12px;
+    }
+
+    .status-card {
+        border: 1px solid #eee;
+        border-radius: 8px;
+        padding: 14px 16px;
+        transition: box-shadow 0.2s;
+    }
+
+    .status-card:hover {
+        box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+
+    .status-card.ok {
+        border-left: 3px solid #4caf50;
+    }
+
+    .status-card.fail {
+        border-left: 3px solid #f44336;
+        background: #fff8f8;
+    }
+
+    .status-card-header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 4px;
+    }
+
+    .status-card-name {
+        font-weight: 600;
+        font-size: 14px;
+        color: #333;
+    }
+
+    .status-card-addr {
+        font-size: 12px;
+        color: #888;
+        margin-bottom: 8px;
+    }
+
+    .status-card-info {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+
+    .status-text {
+        font-size: 13px;
+        font-weight: 500;
+    }
+
+    .status-text.ok {
+        color: #2e7d32;
+    }
+
+    .status-text.fail {
+        color: #c62828;
+    }
+
+    .status-delay {
+        font-size: 12px;
+        color: #888;
+    }
+
+    .status-error {
+        font-size: 11px;
+        color: #c62828;
+        max-width: 150px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* 断连记录表格 */
+    .check-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+    }
+
+    .check-table th {
+        background: #f8f9fa;
+        padding: 8px 12px;
+        text-align: left;
+        font-weight: 600;
+        color: #555;
+        border-bottom: 2px solid #dee2e6;
+    }
+
+    .check-table td {
+        padding: 8px 12px;
+        border-bottom: 1px solid #eee;
+    }
+
+    .check-table tr:hover {
+        background: #f8f9fa;
+    }
+
+    .check-table tr.fail-row {
+        background: #fff8f8;
+    }
+
+    .error-msg {
+        max-width: 200px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: #c62828;
+        font-size: 12px;
+    }
+</style>
+
+@code {
+    [Parameter]
+    public string MachineKey { get; set; } = string.Empty;
+
+    private bool _loading = true;
+    private string _machineName = "";
+    private MachineDetailDto? _detail;
+    private List<TrendData> _trendData = new();
+    private List<ExceptionInfo> _exceptions = new();
+    private MonitorConfigInfo? _config;
+    private List<NetworkCheckResultInfo> _networkStatus = new();
+    private List<DatabaseCheckResultInfo> _databaseStatus = new();
+    private List<NetworkCheckResultInfo> _networkFailures = new();
+    private List<DatabaseCheckResultInfo> _databaseFailures = new();
+    private int _timeRange = 1;
+    private Timer? _refreshTimer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData(showLoading: true);
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // 每秒自动刷新数据（静默更新，不显示 loading）
+            _refreshTimer = new Timer(async _ =>
+            {
+                await InvokeAsync(async () =>
+                {
+                    await LoadData(showLoading: false);
+                });
+            }, null, 1000, 1000);
+        }
+    }
+
+    public void Dispose()
+    {
+        _refreshTimer?.Dispose();
+    }
+
+    private async Task LoadData(bool showLoading = false)
+    {
+        if (showLoading)
+        {
+            _loading = true;
+            StateHasChanged();
+        }
+
+        try
+        {
+            // 加载机器详情
+            _detail = await DataService.GetMachineDetailAsync(MachineKey);
+            _machineName = _detail?.Machine?.MachineName ?? MachineKey;
+
+            // 加载趋势数据
+            _trendData = await DataService.GetTrendDataAsync(MachineKey, _timeRange);
+
+            // 加载异常记录
+            _exceptions = await DataService.GetExceptionsAsync(MachineKey);
+
+            // 加载监控配置
+            _config = await DataService.GetMachineConfigAsync(MachineKey);
+
+            // 加载检测结果（按目标名称分组，只取每个目标的最新状态）
+            var networkResults = await DataService.GetNetworkCheckResultsAsync(MachineKey);
+            _networkStatus = networkResults
+                .GroupBy(r => r.Name)
+                .Select(g => g.OrderByDescending(r => r.CreateTime).First())
+                .OrderByDescending(r => r.Status == 0)  // 不连通的排前面
+                .ToList();
+            _networkFailures = networkResults
+                .Where(r => r.Status == 0)
+                .OrderByDescending(r => r.CreateTime)
+                .Take(20)
+                .ToList();
+
+            var databaseResults = await DataService.GetDatabaseCheckResultsAsync(MachineKey);
+            _databaseStatus = databaseResults
+                .GroupBy(r => r.Name)
+                .Select(g => g.OrderByDescending(r => r.CreateTime).First())
+                .OrderByDescending(r => r.Status == 0)  // 不连通的排前面
+                .ToList();
+            _databaseFailures = databaseResults
+                .Where(r => r.Status == 0)
+                .OrderByDescending(r => r.CreateTime)
+                .Take(20)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"加载数据失败: {ex.Message}");
+        }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task OnTimeRangeChanged()
+    {
+        _trendData = await DataService.GetTrendDataAsync(MachineKey, _timeRange);
+        StateHasChanged();
+    }
+
+    private async Task RefreshData()
+    {
+        await LoadData(showLoading: true);
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo("/");
+    }
+}
